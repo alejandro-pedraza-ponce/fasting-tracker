@@ -10,6 +10,8 @@ The goal was to create a simple program that helps users keep track of how long 
 
 I chose this project because I personally use a habit tracker, and I wanted to explore how Python could help me track periods of time.
 
+This project represents my work learning Python fundamentals and applying them to a problem I personally wanted to solve.
+
 ## Features
 
 - **Start a Fast:** Enter how long you want to fast, and the program automatically records the start time and calculates when the fast will end.
@@ -110,9 +112,3 @@ This project helped me practice several Python concepts, including:
 One of the biggest challenges I encountered was making sure the fasting information remained saved after closing the program.
 
 I learned how to test smaller parts of my code separately, identify what was causing a problem, and find a solution without having to redesign the entire program.
-
-## Project Background
-
-This project was created for Sophia Learning's Introduction to Python Programming course.
-
-It represents my work learning Python fundamentals and applying them to a problem I personally wanted to solve.
