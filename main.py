@@ -1,115 +1,342 @@
-# Allows the program to save the fasting information in the text file
-# and read it again when the user opens the program
-import json
+# Allows the program to check if the user's fasting time
+# follows the correct pattern we set
+import re
 
 # Allows the program to get the current date and time
-# so it can check when a fast started and when it should end
-from datetime import datetime
+# and use timedelta to add or subtract amounts of time
+# for the calculations needed for the program
+from datetime import datetime, timedelta
 
 # Allows the program to use the Central time zone
 # so all fasting times are based on the same time zone
 from zoneinfo import ZoneInfo
 
-# Reads the fasting data file and returns the start time, fasting goal, and end time
-def read_fasting_data_file():
-    # Tries to read the file and returns the data inside
-    try:
-        with open("fasting_tracker_data_file.txt", "r") as fasting_data_file:
-            fasting_data = json.load(fasting_data_file)
-            return fasting_data
-
-    # If the try above fails because the file is empty, missing, or damaged, returns
-    # blank values so the program keeps running
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {
-            "start_time": "",
-            "fasting_goal": "",
-            "end_time": "",
-        }
+# Imports the helper functions created in helper_functions.py
+from helper_functions import (
+    read_fasting_data_file,
+    write_fasting_data_file,
+    clear_past_fast_data,
+    check_if_fast_is_active,
+    convert_time_to_display_to_user,
+)
 
 
-# Creates the fasting data file if it doesn't exist yet, then saves the start time,
-# fasting goal, and end time
-def write_fasting_data_file(fasting_data):
-    with open("fasting_tracker_data_file.txt", "w") as fasting_data_file:
-        # Saves the fasting data in the file, spaced out so it's easy to read
-        json.dump(fasting_data, fasting_data_file, indent=4)
+# Displays the fasting information depending on what the user chooses
+# Shows the start time, fasting goal, and end time
+# If the user chooses Check Fast Progress or End Fast Early,
+# it also displays Time Fasting and Time Left
+def info_layout(fast_progress, fast_status, ended_early=False):
+    print(
+        "Fast started:",
+        # Displays the day of the week, hours, minutes, seconds,
+        # AM/PM, month, day, and year
+        fast_progress["start_time"].strftime("%A %I:%M:%S %p %m/%d/%Y"),
+    )
+
+    print(
+        "Fasting goal:",
+        # Takes the calculated fasting goal and converts it
+        # into an easy-to-read format for the user
+        convert_time_to_display_to_user(fast_progress["fasting_goal"]),
+    )
+    # If the fast ended early, displays the actual time it ended.
+    # If not, displays when the fast ends
+    if ended_early:
+        print(
+            "Fast ended:",
+            fast_progress["current_time"].strftime("%A %I:%M:%S %p %m/%d/%Y"),
+        )
+
+    else:
+        print(
+            "Fast ends:",
+            fast_progress["end_time"].strftime("%A %I:%M:%S %p %m/%d/%Y"),
+        )
+    # Only displays Time Fasting and Time Left when checking progress
+    # or when the user chooses to end or continue their fast
+    if fast_status == "progress":
+        print(
+            "Time fasting:",
+            convert_time_to_display_to_user(fast_progress["time_fasting"]),
+        )
+
+        print(
+            "Time left:",
+            convert_time_to_display_to_user(fast_progress["time_left"]),
+        )
 
 
-# Clears the start time, fasting goal, and end time values
-def clear_past_fast_data(fasting_data):
-    fasting_data["start_time"] = ""
-    fasting_data["fasting_goal"] = ""
-    fasting_data["end_time"] = ""
+# Reusable function that displays an error message when the user enters an
+# invalid option and asks them to try again
+def incorrect_error_message(user_entry):
+    # For clarity, it displays exactly what the user typed so they know
+    # it is not a valid entry
+    print(f'"{user_entry}" isn\'t a valid option. Please try again.')
 
-    # Calls the write function to save the blank values in the file
+
+# Gets the saved fasting information and calculates
+# how long the user has been fasting and how much time is left
+def calculate_fast_progress(fasting_data):
+    # Converts the saved Start Time from text to time that Python can use
+    start_time = datetime.fromisoformat(fasting_data["start_time"])
+
+    # Separates the saved Fasting Goal into hours and minutes
+    hours, minutes = fasting_data["fasting_goal"].split(":")
+
+    # Converts the hours and minutes into an amount of time Python can use
+    fasting_goal = timedelta(
+        hours=int(hours),
+        minutes=int(minutes),
+    )
+
+    # Converts the saved End Time from text back into a time Python can use
+    end_time = datetime.fromisoformat(fasting_data["end_time"])
+
+    # Gets the current time using the Central time zone
+    current_time = datetime.now(ZoneInfo("America/Chicago"))
+
+    # Calculates how long the user has been fasting
+    time_fasting = current_time - start_time
+    # Calculates how much time is left until the fasting goal is reached
+    time_left = end_time - current_time
+
+    # Returns all the fasting information together in a dictionary
+    # so the other functions can use it without repeating these calculations
+    return {
+        "start_time": start_time,
+        "fasting_goal": fasting_goal,
+        "end_time": end_time,
+        "current_time": current_time,
+        "time_fasting": time_fasting,
+        "time_left": time_left,
+    }
+
+
+# Allows the user to start a new fast and saves the fasting information
+def start_a_fast():
+    # Reads the saved information and checks if there is already an active fast
+    fasting_data = read_fasting_data_file()
+    fast_status = check_if_fast_is_active(fasting_data)
+
+    # Prevents the user from starting another fast if one is already in progress
+    if fast_status == "active":
+        print()
+        print("ERROR! Cannot start a fast because there is one in progress.")
+        # Returns False because no new fast was started so the Main Menu
+        # can continue running
+        return False
+
+    # Keeps asking the user for a fasting goal until a valid time is entered
+    while True:
+        print()
+
+        # .strip() removes extra spaces before and after the user's input
+        user_input = input(
+            "How long would you like your fast to last?\n"
+            "Enter the fasting time in HH:MM format, "
+            "or enter Menu to return to the main menu: "
+        ).strip()
+
+        # Allows the user to return to the main menu
+        if user_input.lower() == "menu":
+            return False
+
+        # Tries to check if the user's input is valid
+        # and handles any errors so the program does not crash
+        try:
+            # Checks if the input follows the pattern we set
+            # Hours must have at least two digits and minutes exactly two
+            # HH:MM
+            if not re.fullmatch(r"[0-9]{2,}:[0-9]{2}", user_input):
+                # Stops the validation because the value is invalid
+                # and lets Python handle the error without crashing
+                raise ValueError
+
+            # Separates the hours and minutes and converts them into numbers
+            hours, minutes = user_input.split(":")
+
+            hours = int(hours)
+            minutes = int(minutes)
+
+            # Makes sure the hours are not negative
+            # and the minutes are between 0 and 59
+            if hours < 0 or minutes < 0 or minutes > 59:
+                raise ValueError
+
+            # Prevents the user from starting a fast with a goal of zero
+            if hours == 0 and minutes == 0:
+                raise ValueError
+
+            # Converts the hours and minutes into an amount of time
+            fasting_goal = timedelta(
+                hours=hours,
+                minutes=minutes,
+            )
+
+            # Stops asking for input once the fasting goal is valid
+            break
+
+        # If the input is invalid, displays an error instead of crashing
+        except (ValueError, OverflowError):
+            incorrect_error_message(user_input)
+
+    # Gets the current time and calculates when the fast will end
+    start_time = datetime.now(ZoneInfo("America/Chicago"))
+    end_time = start_time + fasting_goal
+
+    # Converts the times into text so they can be saved in the .txt file
+    fasting_data["start_time"] = start_time.isoformat()
+    fasting_data["fasting_goal"] = user_input
+    fasting_data["end_time"] = end_time.isoformat()
+
+    # Saves the fasting information to the .txt file
     write_fasting_data_file(fasting_data)
 
+    # Prepares the saved information so it can be displayed to the user
+    fast_progress = calculate_fast_progress(fasting_data)
 
-# Checks the status of a fast and returns one of four answers:
-# none (no fast on file), active (fast still in progress),
-# completed (end time has passed), or invalid (end time can't be read)
-def check_if_fast_is_active(fasting_data):
-    # If the file has a blank end time, returns none
-    if fasting_data["end_time"] == "":
-        return "none"
+    print("YOUR FAST HAS STARTED!")
+    print()
 
-    # Tries to get the current time and read the saved end time
-    try:
-        # Gets the current time in the Central time zone
-        current_time = datetime.now(ZoneInfo("America/Chicago"))
+    # Displays the start time, fasting goal, and end time
+    info_layout(fast_progress, "started")
 
-        # Turns the saved end time from text back into a time Python can compare
-        end_time = datetime.fromisoformat(fasting_data["end_time"])
-
-    # If the try above fails because the saved end time can't be read, returns
-    # invalid so the program keeps running
-    except (ValueError, TypeError):
-        return "invalid"
-
-    # If the current time has not reached the end time, returns active
-    if current_time < end_time:
-        return "active"
-
-    # If the end time has passed, returns completed
-    return "completed"
+    # Tells the Main Menu to close the program after saving
+    return True
 
 
-# Takes an amount of time and returns it as an easy-to-read sentence
-# such as "2 hours and 30 minutes"
-def convert_time_to_display_to_user(fasting_time):
-    total_minutes = int(fasting_time.total_seconds() // 60)
+# Checks if there is an active fast and displays the user's fasting progress
+def check_fast_progress():
+    # Reads the saved data and checks if there is a fast in progress
+    fasting_data = read_fasting_data_file()
+    fast_status = check_if_fast_is_active(fasting_data)
 
-    # // divides and drops the remainder, so it gives the whole hours
-    # % gives only the remainder, so it gives the minutes left over
-    hours = total_minutes // 60
-    minutes = total_minutes % 60
+    # If there is an active fast, calculates and displays the user's progress
+    if fast_status == "active":
+        # Calculates how long the user has been fasting and how much time is left
+        fast_progress = calculate_fast_progress(fasting_data)
 
-    # If there are no hours, returns only the minutes
-    if hours == 0:
-        if minutes == 1:
-            return "1 minute"
-        else:
-            return f"{minutes} minutes"
+        print()
+        print("YOUR FASTING PROGRESS")
+        print()
 
-    # If there are no minutes, returns only the hours
-    if minutes == 0:
-        if hours == 1:
-            return "1 hour"
-        else:
-            return f"{hours} hours"
+        # Displays the fasting information, including Time Fasting and Time Left
+        info_layout(fast_progress, "progress")
 
-    # If there is 1 hour, uses "hour" instead of "hours"
-    if hours == 1:
-        hours_text = "1 hour"
+        # Tells the Main Menu to close the program after displaying the information
+        return True
+
     else:
-        hours_text = f"{hours} hours"
+        print()
+        print("ERROR! Cannot check fast progress because there is no fast in progress.")
+        # Returns to the Main Menu because there is no active fast
+        return False
 
-    # If there is 1 minute, uses "minute" instead of "minutes"
-    if minutes == 1:
-        minutes_text = "1 minute"
+
+# Allows the user to end an active fast early or choose to keep fasting
+def end_fast_early():
+    # Reads the saved data and checks if there is a fast in progress
+    fasting_data = read_fasting_data_file()
+    fast_status = check_if_fast_is_active(fasting_data)
+
+    # If there is no active fast, displays an error and returns to the Main Menu
+    if fast_status != "active":
+        print()
+        print("ERROR! Cannot end fast because there is no fast in progress.")
+        return False
+
+    # Keeps asking the user until a valid option is entered
+    while True:
+        print()
+
+        user_input = input(
+            "Are you sure you want to end your fast early?\n"
+            "1. Yes, end my fast\n"
+            "2. No, keep fasting\n"
+            "3. Return to main menu\n"
+            "Enter the number of your choice and press Enter to continue: "
+        ).strip()
+
+        # Returns to the Main Menu without changing the saved information
+        if user_input == "3":
+            return False
+
+        # Stops asking once the user chooses Yes or No
+        if user_input == "1" or user_input == "2":
+            break
+
+        # Displays an error if the user enters an invalid option
+        incorrect_error_message(user_input)
+
+    # Calculates how long the user has been fasting and how much time is left
+    fast_progress = calculate_fast_progress(fasting_data)
+
+    # If the user chooses Yes, clears the saved fasting information
+    if user_input == "1":
+        clear_past_fast_data(fasting_data)
+
+        print()
+        print("YOUR FAST HAS ENDED EARLY!")
+        print()
+
+        # Displays the fasting information using the actual end time
+        info_layout(fast_progress, "progress", ended_early=True)
+
+    # If the user chooses No, keeps the fast active and displays its progress
     else:
-        minutes_text = f"{minutes} minutes"
+        print()
+        print("YOUR FAST WILL CONTINUE!")
+        print()
 
-    # Returns the hours and minutes together in an easy-to-read sentence
-    return f"{hours_text} and {minutes_text}"
+        info_layout(fast_progress, "progress")
+
+    # Tells the Main Menu to close the program after completing the action
+    return True
+
+
+# Displays the Main Menu and allows the user to choose what they want to do
+def main_menu():
+    # Keeps the Main Menu running until an action is completed
+    while True:
+        print()
+        print("FASTING TRACKER")
+        print()
+        print("1. Start a fast")
+        print("2. Check fast progress")
+        print("3. End fast early")
+        print()
+
+        # Asks the user to choose an option and removes extra spaces
+        user_input = input(
+            "Choose an option from above, enter the number, "
+            "and press Enter to continue: "
+        ).strip()
+
+        # Calls Start a Fast when the user chooses option 1
+        if user_input == "1":
+            if start_a_fast() == True:
+                return
+            else:
+                continue
+
+        # Calls Check Fast Progress when the user chooses option 2
+        elif user_input == "2":
+            if check_fast_progress() == True:
+                return
+            else:
+                continue
+
+        # Calls End Fast Early when the user chooses option 3
+        elif user_input == "3":
+            if end_fast_early() == True:
+                return
+            else:
+                continue
+
+        # Displays an error if the user enters an invalid option
+        else:
+            incorrect_error_message(user_input)
+
+
+# Starts the program by calling the Main Menu
+main_menu()
